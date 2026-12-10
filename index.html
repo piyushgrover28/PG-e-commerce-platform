@@ -1,0 +1,68 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PG - Delivery in minutes</title><link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script></head><body>
+<header><div><h1>PG</h1><span>Delivery in minutes</span></div><div class="loc" onclick="getLoc()" id="addr">📍 Detecting location...</div>
+<div class="hb"><button onclick="showTrack()">📦 My Order</button><button onclick="toggleChat()">💬 Help</button><button onclick="toggleCart()">🛒 <span id="cc">0</span></button></div></header>
+<div id="shop"><div class="bar"><input id="q" placeholder="Search milk, medicines, soap..." oninput="draw()"></div><div class="cats" id="cats"></div><div class="grid" id="grid"></div></div>
+<div id="track" class="tbox" style="display:none"><button onclick="showShop()">← Back to shop</button><h2 id="tt"></h2><div class="steps" id="steps"></div>
+<div class="info" id="agent"></div><div id="map"></div><button onclick="openChatForOrder()">💬 Help with this order</button></div>
+<div id="cart"><h3>Your Cart <button onclick="toggleCart()" style="float:right">✕</button></h3><div id="items"></div><hr><div class="row"><b>Total</b><b>₹<span id="tot">0</span></b></div>
+<input id="cn" placeholder="Name"><input id="cp" placeholder="Phone"><input id="ca" placeholder="Delivery address (auto-filled from location)">
+<select id="pay" style="width:100%;padding:8px;margin:4px 0"><option>Cash on Delivery</option><option>UPI (demo)</option></select>
+<button style="width:100%;margin-top:8px" onclick="order()">Place Order</button><p id="res"></p></div>
+<button id="chatbtn" onclick="toggleChat()">💬 Help</button>
+<div id="chat"><div class="h">PG Assistant</div><div id="msgs"></div>
+<div class="chips" style="padding:0 8px"><button onclick="sendT('Track my order')">Track order</button><button onclick="sendT('I want a refund')">Refund</button><button onclick="sendT('I have a complaint')">Complaint</button><button onclick="sendT('I have a suggestion')">Suggestion</button></div>
+<form onsubmit="send(event)"><input id="mi" placeholder="Type here..." autocomplete="off"><button>Send</button></form></div>
+<script>
+let P=[],cart={},cat="All",pos={lat:28.6139,lng:77.2090},oid=localStorage.getItem("pg_oid"),map=null,mk={},route=[],line=null,timer=null,TD=null;
+const S="s"+Math.random().toString(36).slice(2),$=i=>document.getElementById(i);
+async function loadP(){P=await(await fetch("/api/products")).json();
+Object.keys(cart).forEach(i=>{const x=P.find(y=>y.id==i);if(!x||x.stock<=0)delete cart[i];else if(cart[i]>x.stock)cart[i]=x.stock});upd()}
+loadP();setInterval(loadP,8000);
+function getLoc(){$("addr").innerText="📍 Detecting location...";
+navigator.geolocation?navigator.geolocation.getCurrentPosition(p=>{pos={lat:p.coords.latitude,lng:p.coords.longitude};setAddr()},()=>{$("addr").innerText="📍 Location blocked (using default). Click to retry";},{timeout:8000}):setAddr()}
+async function setAddr(){let a=pos.lat.toFixed(4)+", "+pos.lng.toFixed(4);
+try{const r=await(await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${pos.lat}&lon=${pos.lng}`)).json();if(r.display_name)a=r.display_name}catch(e){}
+$("addr").innerText="📍 "+a;$("ca").value=a}
+getLoc();
+function draw(){const cs=["All",...new Set(P.map(x=>x.category))],s=$("q").value.toLowerCase();
+$("cats").innerHTML=cs.map(c=>`<button class="${c==cat?'on':''}" onclick="cat='${c}';draw()">${c}</button>`).join("");
+$("grid").innerHTML=P.filter(x=>(cat=="All"||x.category==cat)&&x.name.toLowerCase().includes(s)).map(x=>`<div class="card"><div class="e">${x.emoji}</div><b>${x.name}</b>₹${x.price}<br><br>${x.stock<=0?`<button disabled style="background:#999">Out of stock</button>`:cart[x.id]?`<div class="qty"><button onclick="rem(${x.id})">-</button>${cart[x.id]}<button onclick="add(${x.id})">+</button></div>`:`<button onclick="add(${x.id})">Add</button>`}${x.stock>0&&x.stock<=5?`<div style="color:#d84315;font-size:12px;margin-top:4px">Only ${x.stock} left</div>`:""}</div>`).join("")}
+function add(i){const x=P.find(y=>y.id==i);if(!x||(cart[i]||0)>=x.stock)return;cart[i]=(cart[i]||0)+1;upd()}
+function rem(i){cart[i]--;if(cart[i]<=0)delete cart[i];upd()}
+function upd(){let t=0,n=0;$("items").innerHTML=Object.keys(cart).map(i=>{const x=P.find(y=>y.id==i);t+=x.price*cart[i];n+=cart[i];
+return `<div class="row"><span>${x.emoji} ${x.name} x${cart[i]}</span><span>₹${x.price*cart[i]} <button onclick="rem(${i})">-</button></span></div>`}).join("");$("tot").innerText=t;$("cc").innerText=n;draw()}
+function toggleCart(){$("cart").classList.toggle("open")}
+async function order(){const items=Object.keys(cart).map(i=>({id:+i,qty:cart[i]}));
+if(!items.length||!$("cn").value||!$("cp").value||!$("ca").value){$("res").innerText="Add items and fill name, phone, address.";return}
+const r=await(await fetch("/api/orders",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:$("cn").value,phone:$("cp").value,address:$("ca").value,lat:pos.lat,lng:pos.lng,payment:$("pay").value,items})})).json();
+if(r.detail){$("res").innerText=r.detail;loadP();return}oid=r.order_id;localStorage.setItem("pg_oid",oid);cart={};upd();$("cart").classList.remove("open");route=[];showTrack()}
+function showShop(){$("shop").style.display="";$("track").style.display="none";clearInterval(timer)}
+function icon(e){return L.divIcon({html:`<div class="pin">${e}</div>`,className:"",iconSize:[30,30],iconAnchor:[15,15]})}
+async function showTrack(){if(!oid){alert("You have no order yet. Place an order first.");return}
+$("shop").style.display="none";$("track").style.display="";
+if(!map){map=L.map("map");L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{attribution:"© OpenStreetMap"}).addTo(map)}
+setTimeout(()=>map.invalidateSize(),100);clearInterval(timer);poll();timer=setInterval(poll,2000)}
+async function poll(){const t=await(await fetch(`/api/orders/${oid}/track`)).json();if(t.error)return;TD=t;
+const st=["Order placed","Packing your order","Out for delivery","Delivered"],k=st.indexOf(t.status);
+$("steps").innerHTML=st.map((s,i)=>`<div class="${i<=k?'on':''}">${s}</div>`).join("");
+$("tt").innerText=`Order #${t.id} - ${t.status}`+(t.status=="Delivered"?" ✅":` (arriving in ~${t.eta_seconds}s)`);
+$("agent").innerHTML=`🛵 Delivery partner: <b>${t.agent_name}</b> · 📞 ${t.agent_phone}<br>Items: ${t.items.map(i=>i.emoji+" "+i.name+" x"+i.qty).join(", ")}<br>Total ₹${t.total} · ${t.payment}`;
+const S1=[t.store_lat,t.store_lng],H=[t.lat,t.lng];
+if(!route.length){route=[S1,H];try{const r=await(await fetch(`https://router.project-osrm.org/route/v1/driving/${S1[1]},${S1[0]};${H[1]},${H[0]}?overview=full&geometries=geojson`)).json();
+if(r.routes&&r.routes[0])route=r.routes[0].geometry.coordinates.map(c=>[c[1],c[0]])}catch(e){}
+Object.values(mk).forEach(m=>m.remove());if(line)line.remove();
+line=L.polyline(route,{color:"#0288d1",weight:5}).addTo(map);map.fitBounds(line.getBounds(),{padding:[40,40]});
+mk.s=L.marker(S1,{icon:icon("🏪")}).addTo(map).bindPopup("PG Store");mk.h=L.marker(H,{icon:icon("🏠")}).addTo(map).bindPopup("Your location");mk.a=L.marker(S1,{icon:icon("🛵")}).addTo(map)}
+const x=t.progress*(route.length-1),i=Math.min(Math.floor(x),route.length-2),f=x-i;
+mk.a.setLatLng([route[i][0]+(route[i+1][0]-route[i][0])*f,route[i][1]+(route[i+1][1]-route[i][1])*f]);
+if(t.status=="Delivered")clearInterval(timer)}
+function toggleChat(){$("chat").classList.toggle("open")}
+function openChatForOrder(){$("chat").classList.add("open")}
+function bub(t,c){$("msgs").innerHTML+=`<div class="m ${c}">${t}</div>`;$("msgs").scrollTop=$("msgs").scrollHeight}
+bub("Hi! I'm PG Assistant. I can track your order, handle refunds, complaints or suggestions.","b");
+function sendT(t){bub(t,"u");ask(t)}
+function send(e){e.preventDefault();const t=$("mi").value.trim();if(!t)return;$("mi").value="";bub(t,"u");ask(t)}
+async function ask(t){const r=await(await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({session:S,message:t,order_id:oid?+oid:null})})).json();bub(r.reply,"b")}
+</script></body></html>

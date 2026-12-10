@@ -1,0 +1,28 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>PG Seller</title><link rel="stylesheet" href="style.css"></head><body>
+<header><h1>PG Seller</h1><span>Manage items and stock</span></header>
+<div style="padding:20px">
+<div class="info"><input id="key" type="password" placeholder="Seller key" style="padding:8px"> <button onclick="login()">Login</button> <span id="msg"></span></div>
+<div id="panel" style="display:none">
+<div class="info"><h3>Add new item</h3>
+<input id="nm" placeholder="Item name"> <input id="ct" placeholder="Category" list="cl"> <datalist id="cl"><option>Dairy<option>Bakery<option>Fruits<option>Vegetables<option>Snacks<option>Drinks<option>Grocery<option>Medicines<option>Personal Care<option>Household</datalist>
+<input id="pr" type="number" placeholder="Price" style="width:90px"> <input id="em" placeholder="Emoji" style="width:70px"> <input id="st" type="number" placeholder="Quantity" style="width:100px">
+<button onclick="add()">Add item</button></div>
+<table id="t"></table></div></div>
+<script>
+const $=i=>document.getElementById(i);let K=sessionStorage.getItem("pgkey")||"";
+const H=()=>({"Content-Type":"application/json","x-key":K});
+async function login(){K=$("key").value;await load()}
+async function load(){const r=await fetch("/api/seller/products",{headers:H()});
+if(!r.ok){$("msg").innerText="Wrong key";$("panel").style.display="none";return}
+sessionStorage.setItem("pgkey",K);$("msg").innerText="";$("panel").style.display="";const d=await r.json();
+$("t").innerHTML="<tr><th></th><th>Name</th><th>Category</th><th>Price ₹</th><th>Quantity</th><th>Status</th><th></th></tr>"+d.map(x=>
+`<tr><td>${x.emoji}</td><td>${x.name}</td><td>${x.category}</td><td><input id="p${x.id}" type="number" value="${x.price}" style="width:80px"></td><td><input id="q${x.id}" type="number" value="${x.stock}" style="width:80px"></td>
+<td style="color:${x.stock<=0?'#c62828':x.stock<=5?'#ef6c00':'#2e7d32'}"><b>${x.stock<=0?'Out of stock':x.stock<=5?'Low stock':'Available'}</b></td>
+<td><button onclick="save(${x.id})">Save</button> <button style="background:#c62828" onclick="del(${x.id})">Delete</button></td></tr>`).join("")}
+async function add(){const b={name:$("nm").value,category:$("ct").value,price:+$("pr").value,emoji:$("em").value||"📦",stock:+$("st").value||0};
+if(!b.name||!b.category||!b.price){alert("Fill name, category and price");return}
+await fetch("/api/seller/products",{method:"POST",headers:H(),body:JSON.stringify(b)});["nm","ct","pr","em","st"].forEach(i=>$(i).value="");load()}
+async function save(i){await fetch("/api/seller/products/"+i,{method:"PUT",headers:H(),body:JSON.stringify({price:+$("p"+i).value,stock:+$("q"+i).value})});load()}
+async function del(i){if(!confirm("Delete this item?"))return;await fetch("/api/seller/products/"+i,{method:"DELETE",headers:H()});load()}
+if(K){$("key").value=K;load()}
+</script></body></html>
